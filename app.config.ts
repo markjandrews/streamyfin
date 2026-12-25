@@ -2,6 +2,8 @@
 // from app.json ("./plugins/*.ts") can be loaded by Node during config evaluation.
 import "tsx/cjs";
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { ConfigContext, ExpoConfig } from "expo/config";
 import type { WithCastOptions } from "./plugins/withCast";
 
@@ -62,8 +64,44 @@ const CAST_RECEIVER: WithCastOptions = {
   defaultChannel: "stable",
 };
 
+// The tracked signing file keeps the local IDs with the repository, so they
+// survive a move or a fresh clone; environment variables (.env.local) win.
+const readSigningFile = (): Record<string, string> => {
+  const file =
+    process.env.STREAMYFIN_SIGNING_FILE ?? join(__dirname, ".env.signing");
+  let text: string;
+  try {
+    text = readFileSync(file, "utf8");
+  } catch {
+    return {};
+  }
+  const values: Record<string, string> = {};
+  for (const line of text.split(/\r?\n/)) {
+    const match = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/);
+    if (match) values[match[1]] = match[2].replace(/^(["'])(.*)\1$/, "$2");
+  }
+  return values;
+};
+
 export default ({ config }: ConfigContext): ExpoConfig => {
   if (process.env.EXPO_TV !== "1") {
+    const signing = readSigningFile();
+    const bundleIdentifier = (
+      process.env.STREAMYFIN_IOS_BUNDLE_IDENTIFIER ??
+      signing.STREAMYFIN_IOS_BUNDLE_IDENTIFIER
+    )?.trim();
+    const appleTeamId = (
+      process.env.STREAMYFIN_IOS_TEAM_ID ?? signing.STREAMYFIN_IOS_TEAM_ID
+    )?.trim();
+    if (bundleIdentifier || appleTeamId) {
+      if (!bundleIdentifier || !appleTeamId) {
+        throw new Error(
+          "Set both STREAMYFIN_IOS_BUNDLE_IDENTIFIER and STREAMYFIN_IOS_TEAM_ID for local iPhone signing.",
+        );
+      }
+      config.ios = { ...config.ios, bundleIdentifier, appleTeamId };
+    }
+
     config.plugins?.push("expo-background-task");
 
     // The native module configures the Cast SDK itself; the plugin only

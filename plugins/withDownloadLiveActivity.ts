@@ -95,6 +95,7 @@ const withDownloadLiveActivity: ConfigPlugin = (config) => {
 
   const appGroupIdentifier = getAppGroupIdentifier(config);
   const bundleIdentifier = getBundleIdentifier(config);
+  const appleTeamId = config.ios?.appleTeamId;
   const extensionBundleIdentifier = `${bundleIdentifier}.downloadactivity`;
 
   config.extra = {
@@ -205,6 +206,7 @@ const withDownloadLiveActivity: ConfigPlugin = (config) => {
         CODE_SIGN_ENTITLEMENTS: `${TARGET_SOURCE_DIR}/${EXTENSION_TARGET_NAME}.entitlements`,
         APPLICATION_EXTENSION_API_ONLY: "YES",
         CURRENT_PROJECT_VERSION: config.ios?.buildNumber || "1",
+        ...(appleTeamId && { DEVELOPMENT_TEAM: appleTeamId }),
         GENERATE_INFOPLIST_FILE: "NO",
         INFOPLIST_FILE: `${TARGET_SOURCE_DIR}/Info.plist`,
         // Live Activities need 16.2; the app already targets 16.4 via expo-build-properties.

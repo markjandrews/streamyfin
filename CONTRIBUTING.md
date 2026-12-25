@@ -33,6 +33,25 @@ Run `bun install`, then pick a native Expo development build. Both prebuild scri
 
 If an iOS build fails with `missing Metal Toolchain`, run `bun run ios:install-metal-toolchain` once.
 
+### Signing a local iPhone build
+
+To use your own Apple Developer team and keep the App Store copy installed alongside your build,
+set both values in a `.env.signing` file at the repository root:
+
+```dotenv
+STREAMYFIN_IOS_BUNDLE_IDENTIFIER=com.example.streamyfin
+STREAMYFIN_IOS_TEAM_ID=YOURTEAMID
+```
+
+Commit it in your fork so it travels with the repository, but keep it out of pull requests to
+upstream. Environment variables, including a git-ignored `.env.local`, take precedence over it.
+
+Run `bun run prebuild` as usual. It uses your team for both iOS targets and derives the Live Activity
+extension ID (`<bundle-id>.downloadactivity`) and shared App Group (`group.<bundle-id>.downloads`).
+Register the App Group with your Apple Developer team if needed. Automatic signing in Xcode creates
+the provisioning profiles; use a paid team for the app's Wi-Fi Information and Push Notifications
+capabilities. These overrides do not apply to TV builds.
+
 ## While you work
 
 A few habits catch most review comments before they are written:

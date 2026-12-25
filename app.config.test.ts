@@ -1,5 +1,6 @@
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import Module from "node:module";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ConfigContext } from "expo/config";
 import { TV_LAUNCH_LOGO_ASSET } from "@/constants/TVLaunch";
@@ -23,6 +24,87 @@ const catalogTargetSdk = Number(
 );
 
 const appJson = JSON.parse(readFileSync(join(__dirname, "app.json"), "utf8"));
+
+// Keeps a fork's tracked .env.signing out of every config this spec resolves.
+const NO_SIGNING_FILE = join(__dirname, "no-signing-file");
+const previousSigningFile = process.env.STREAMYFIN_SIGNING_FILE;
+beforeAll(() => {
+  process.env.STREAMYFIN_SIGNING_FILE = NO_SIGNING_FILE;
+});
+afterAll(() => {
+  if (previousSigningFile === undefined)
+    delete process.env.STREAMYFIN_SIGNING_FILE;
+  else process.env.STREAMYFIN_SIGNING_FILE = previousSigningFile;
+});
+
+describe("local iPhone signing", () => {
+  const resolve = (env: Partial<NodeJS.ProcessEnv>) => {
+    const restoreEnv = jest.replaceProperty(process, "env", {
+      NODE_ENV: "test",
+      STREAMYFIN_SIGNING_FILE: NO_SIGNING_FILE,
+      ...env,
+    });
+    try {
+      return resolveConfig({
+        config: structuredClone(appJson.expo),
+      } as ConfigContext);
+    } finally {
+      restoreEnv.restore();
+    }
+  };
+
+  const overrides = {
+    STREAMYFIN_IOS_BUNDLE_IDENTIFIER: "com.example.streamyfin",
+    STREAMYFIN_IOS_TEAM_ID: "A1B2C3D4E5",
+  };
+
+  test("overrides iPhone identifiers without replacing the original entitlements", () => {
+    expect(resolve(overrides).ios).toEqual({
+      ...appJson.expo.ios,
+      bundleIdentifier: overrides.STREAMYFIN_IOS_BUNDLE_IDENTIFIER,
+      appleTeamId: overrides.STREAMYFIN_IOS_TEAM_ID,
+    });
+  });
+
+  test("reads the tracked signing file, with the environment taking precedence", () => {
+    const dir = mkdtempSync(join(tmpdir(), "signing-"));
+    const file = join(dir, ".env.signing");
+    writeFileSync(
+      file,
+      `# local signing\nSTREAMYFIN_IOS_BUNDLE_IDENTIFIER="${overrides.STREAMYFIN_IOS_BUNDLE_IDENTIFIER}"\r\nSTREAMYFIN_IOS_TEAM_ID=FILETEAMID\n`,
+    );
+    try {
+      const fromFile = resolve({ STREAMYFIN_SIGNING_FILE: file }).ios;
+      expect(fromFile?.bundleIdentifier).toBe(
+        overrides.STREAMYFIN_IOS_BUNDLE_IDENTIFIER,
+      );
+      expect(fromFile?.appleTeamId).toBe("FILETEAMID");
+      expect(
+        resolve({
+          STREAMYFIN_SIGNING_FILE: file,
+          STREAMYFIN_IOS_TEAM_ID: overrides.STREAMYFIN_IOS_TEAM_ID,
+        }).ios?.appleTeamId,
+      ).toBe(overrides.STREAMYFIN_IOS_TEAM_ID);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("keeps default signing for regular builds and for TV", () => {
+    expect(resolve({}).ios).toEqual(appJson.expo.ios);
+    expect(resolve({ ...overrides, EXPO_TV: "1" }).ios).toEqual(
+      appJson.expo.ios,
+    );
+  });
+
+  test("rejects a partial override rather than pairing it with an official identifier", () => {
+    expect(() =>
+      resolve({ STREAMYFIN_IOS_TEAM_ID: overrides.STREAMYFIN_IOS_TEAM_ID }),
+    ).toThrow(
+      "Set both STREAMYFIN_IOS_BUNDLE_IDENTIFIER and STREAMYFIN_IOS_TEAM_ID",
+    );
+  });
+});
 
 /** The plugins of the resolved config, for a phone or a TV build. */
 const resolvedPlugins = (tv: boolean) => {
